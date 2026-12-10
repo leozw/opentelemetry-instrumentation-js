@@ -6,7 +6,7 @@ export default tseslint.config(
   ...tseslint.configs.strict,
   ...tseslint.configs.stylistic,
   {
-    ignores: ['dist', 'node_modules', 'coverage', '.benchmark-results/**', '**/*.js', '*.mjs', '*.cjs', 'tests/**', 'benchmarks/**'],
+    ignores: ['dist', 'node_modules', 'coverage', '.benchmark-results', '**/*.js', '*.mjs', '*.cjs', 'tests/**', 'benchmarks/**'],
   },
   {
     rules: {
@@ -17,10 +17,25 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.cjs'],
-    languageOptions: {
-      globals: Object.fromEntries(['require', 'module', '__dirname', 'process', 'console', 'fetch', 'AbortSignal'].map(name => [name, 'readonly'])),
+    files: ['instrumentations/factory.ts'],
+    rules: {
+      // Both SDK entry formats use the same CommonJS instrumentation exports.
+      '@typescript-eslint/no-require-imports': ['error', { allowAsImport: true }],
     },
-    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: ['scripts/build-sdk.cjs', 'scripts/installed-smoke.cjs', 'scripts/verify-consumer-lock.cjs'],
+    languageOptions: {
+      globals: {
+        __dirname: 'readonly', Buffer: 'readonly', console: 'readonly',
+        process: 'readonly', require: 'readonly', URL: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': [
+        'error',
+        { allow: ['^node:(assert/strict|child_process|crypto|events|fs|http|module|path|util)$', '^\\.\\./package\\.json$'] },
+      ],
+    },
   },
 );

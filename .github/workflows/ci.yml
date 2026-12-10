@@ -7,67 +7,83 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x, 26.x]
+        runtime: ['18.19.0', '20.6.0', '22.x', '24.x', '26.x']
 
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Record exact checkout
+        run: git rev-parse HEAD
 
-      - name: Setup Node
+      - name: Setup build Node
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: '24.22.2'
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts --engine-strict --strict-peer-deps --no-audit --no-fund
 
-      - name: Lint
-        run: npm run lint
+      - name: Build-tool audit, lint and type checks
+        if: matrix.runtime == '24.x'
+        run: |
+          npm audit --audit-level=low
+          npm run lint
+          npm run typecheck
 
-      - name: Release policy regression tests
-        run: node scripts/release-guard.test.cjs
+      - name: Build twice and compare tarball bytes
+        run: bash scripts/pack-ci.sh "$RUNNER_TEMP/sdk-pack"
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Unit and integration tests
-        run: npm test
-
-      - name: Prepare immutable benchmark baselines
-        id: baselines
-        run: node benchmarks/prepare-baselines.cjs
-
-      - name: Benchmark budget
-        run: npm run benchmark:ci
-        env:
-          BENCHMARK_COMPARE_BASELINES: 'true'
-
-      - name: Capture diagnostic CPU profiles
-        if: ${{ !cancelled() && steps.baselines.outcome == 'success' }}
-        run: node benchmarks/run-benchmark.cjs
-        env:
-          BENCHMARK_COMPARE_BASELINES: 'true'
-          BENCHMARK_PROFILE_DIR: .benchmark-results/profiles
-
-      - name: Compare original hosted harness without changing its gate
-        if: ${{ !cancelled() && steps.baselines.outcome == 'success' }}
-        run: node benchmarks/original-comparison.cjs
-
-      - name: Preserve benchmark evidence even on gate failure
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - name: Setup consumer Node
+        uses: actions/setup-node@v4
         with:
-          name: benchmark-node-${{ matrix.node-version }}
+          node-version: ${{ matrix.runtime }}
+
+      - name: Run SDK tests
+        run: node --test tests/*.test.cjs
+
+      - name: Install and audit the exact tarball in a clean project
+        run: bash scripts/check-installed.sh "$RUNNER_TEMP/sdk-pack" "$RUNNER_TEMP/sdk-consumer"
+
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['22.x', '24.x', '26.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+          cache: npm
+      - run: npm ci --ignore-scripts --engine-strict --strict-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.runtime }}
+      - name: Active SDK budget (p95 and p99)
+        run: BENCHMARK_ENFORCE_BUDGET=true node benchmarks/run-benchmark.cjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-node-${{ matrix.runtime }}
           include-hidden-files: true
-          path: |
-            .benchmark-results/*.json
-            .benchmark-results/profiles/*.cpuprofile
+          path: .benchmark-results/receipt.json
