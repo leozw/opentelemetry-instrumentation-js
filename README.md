@@ -1,4 +1,4 @@
-# OpenTelemetry Instrumentation JS (v2)
+# OpenTelemetry Instrumentation JS (1.x maintenance candidate)
 
 Node-first OpenTelemetry bootstrap for JavaScript services, focused on:
 
@@ -10,15 +10,23 @@ Node-first OpenTelemetry bootstrap for JavaScript services, focused on:
 
 ## Installation
 
-```bash
-npm install elven-opentelemetry-instrumentation-js
-```
+This is a private maintenance candidate. Use the exact built tarball and
+the consumer lock from the qualification run. It is not a registry release.
 
 ## Runtime support
 
-v2 supports `runtime: 'node'` only.
+The SDK supports `runtime: 'node'` only.
 
 Passing `runtime: 'serverless'` or `runtime: 'edge'` throws an explicit error.
+
+The package's historical `node >=18` declaration is unchanged. The tested
+OpenTelemetry dependency graph declares `^18.19.0 || >=20.6.0`; this is
+not a new support claim for every release allowed by that range.
+
+The SDK constructs the same instrumentations as its previous OpenTelemetry
+0.81.2 factory. Its service resource builder does not invoke OpenTelemetry
+cloud resource detectors. Instrumenter selection still honors the SDK
+toggles and the upstream enable/disable environment rules.
 
 ## Zero-code preload
 

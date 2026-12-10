@@ -1,9 +1,9 @@
 import { Attributes, Histogram, Meter, metrics } from '@opentelemetry/api';
-import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { Instrumentation } from '@opentelemetry/instrumentation';
 import type { ServerResponse } from 'http';
 import { ResolvedPrivacyConfig } from '../core/exporter';
 import { InstrumentationsConfig } from './config';
+import { createNodeInstrumentations } from './factory';
 import { getAutoInstrumentationsConfig } from './registry';
 
 export interface BuildInstrumentationsOptions {
@@ -85,7 +85,7 @@ export function getCoreInstrumentations(options: BuildInstrumentationsOptions): 
     };
   }
 
-  return getNodeAutoInstrumentations(autoConfig).filter(
+  return createNodeInstrumentations(autoConfig).filter(
     (instrumentation) => instrumentation.getConfig().enabled !== false
   );
 }

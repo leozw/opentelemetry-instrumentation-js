@@ -7,30 +7,83 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['18.19.0', '20.6.0', '22.x', '24.x', '26.x']
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Record exact checkout
+        run: git rev-parse HEAD
 
-      - name: Setup Node
+      - name: Setup build Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '24.22.2'
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci --ignore-scripts --engine-strict --strict-peer-deps --no-audit --no-fund
 
-      - name: Lint
-        run: npm run lint
+      - name: Build-tool audit, lint and type checks
+        if: matrix.runtime == '24.x'
+        run: |
+          npm audit --audit-level=low
+          npm run lint
+          npm run typecheck
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Build twice and compare tarball bytes
+        run: bash scripts/pack-ci.sh "$RUNNER_TEMP/sdk-pack"
 
-      - name: Unit and integration tests
-        run: npm test
+      - name: Setup consumer Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.runtime }}
 
-      - name: Benchmark budget
-        run: npm run benchmark:ci
+      - name: Run SDK tests
+        run: node --test tests/*.test.cjs
+
+      - name: Install and audit the exact tarball in a clean project
+        run: bash scripts/check-installed.sh "$RUNNER_TEMP/sdk-pack" "$RUNNER_TEMP/sdk-consumer"
+
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['22.x', '24.x', '26.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+          cache: npm
+      - run: npm ci --ignore-scripts --engine-strict --strict-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.runtime }}
+      - name: Active SDK budget (p95 and p99)
+        run: BENCHMARK_ENFORCE_BUDGET=true node benchmarks/run-benchmark.cjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-node-${{ matrix.runtime }}
+          include-hidden-files: true
+          path: .benchmark-results/receipt.json
